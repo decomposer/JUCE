@@ -146,6 +146,32 @@ namespace juce
                 app->resumed();
         }
 
+        static void openURL (NSURL* url)
+        {
+            [url startAccessingSecurityScopedResource];
+
+            NSError* error = nil;
+            NSData* bookmark = [url bookmarkDataWithOptions: 0
+                             includingResourceValuesForKeys: nil
+                                              relativeToURL: nil
+                                                      error: &error];
+            [bookmark retain];
+
+            [url stopAccessingSecurityScopedResource];
+
+            if (error != nil)
+            {
+                jassertfalse;
+                return;
+            }
+
+            URL juceUrl (nsStringToJuce ([url absoluteString]));
+            setURLBookmark (juceUrl, (void*) bookmark);
+
+            if (auto* app = JUCEApplicationBase::getInstance())
+                app->openURL (juceUrl);
+        }
+
         SceneUtils() = delete;
     };
 } // namespace juce
@@ -171,6 +197,23 @@ API_AVAILABLE (ios (13.0))
         windowSceneTracker->setWindowScene (static_cast<UIWindowScene*> (scene));
     else
         jassertfalse;
+
+    for (UIOpenURLContext* context in connectionOptions.URLContexts)
+    {
+        NSURL* url = [context.URL retain];
+
+        MessageManager::callAsync ([url]
+        {
+            SceneUtils::openURL (url);
+            [url release];
+        });
+    }
+}
+
+- (void) scene: (UIScene*) scene openURLContexts: (NSSet<UIOpenURLContext*>*) contexts
+{
+    for (UIOpenURLContext* context in contexts)
+        SceneUtils::openURL (context.URL);
 }
 
 - (void) sceneDidDisconnect: (UIScene*) scene
