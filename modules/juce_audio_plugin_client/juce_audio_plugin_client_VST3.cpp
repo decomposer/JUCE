@@ -485,24 +485,38 @@ public:
         return kResultFalse;
     }
 
+    // Cakewalk/Sonar tests the results of the two pitch-name methods below as a C
+    // boolean rather than as a VST3 tresult, so it needs 1 to mean "yes". Every
+    // spec-compliant host needs the opposite: kResultTrue == kResultOk == 0 and
+    // kResultFalse == 1. The two conventions are exact inverses, so the answer has
+    // to be picked per host. Verified Aug 2026: returning kResultTrue in Sonar
+    // 2026.06 removes every note name.
+    static tresult pitchNameResult (bool yes) noexcept
+    {
+        if (detail::PluginUtilities::getHostType().isSonar())
+            return yes ? 1 : 0;
+
+        return yes ? kResultTrue : kResultFalse;
+    }
+
     tresult PLUGIN_API hasProgramPitchNames (Vst::ProgramListID, Steinberg::int32) override
     {
         for (int i = 0; i <= 127; ++i)
             if (audioProcessor->getNameForMidiNoteNumber (i, 1))
-                return kResultTrue;
+                return pitchNameResult (true);
 
-        return kResultFalse;
+        return pitchNameResult (false);
     }
 
     tresult PLUGIN_API getProgramPitchName (Vst::ProgramListID, Steinberg::int32, Steinberg::int16 midiNote, Vst::String128 nameOut) override
     {
-        if (auto name = audioProcessor->getNameForMidiNoteNumber (midiNote, 1))
-        {
-            toString128 (nameOut, *name);
-            return kResultTrue;
-        }
+        const auto name = audioProcessor->getNameForMidiNoteNumber (midiNote, 1);
 
-        return kResultFalse;
+        // Cakewalk reads the buffer rather than the result code, so an unnamed
+        // pitch must be reported as an empty string, not left untouched.
+        toString128 (nameOut, name.value_or (String()));
+
+        return pitchNameResult (name.has_value());
     }
 
     tresult PLUGIN_API getProgramInfo (Vst::ProgramListID, Steinberg::int32, Vst::CString, Vst::String128) override             { return kNotImplemented; }
