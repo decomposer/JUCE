@@ -343,7 +343,8 @@ public:
 
     void allocateTempBuffers()
     {
-        auto tempBufSize = bufferSize + 4;
+        tempBufferCapacity = jmax (bufferSize, getFrameSizeFromDevice());
+        auto tempBufSize = tempBufferCapacity + 4;
 
         auto streams = getStreams();
         const auto total = std::accumulate (streams.begin(), streams.end(), 0,
@@ -646,6 +647,13 @@ public:
         sampleRate = newSampleRate;
         bufferSize = bufferSizeSamples;
 
+        // Some devices (e.g. Bluetooth headsets in hands-free mode) silently keep
+        // their own buffer size, so the temp buffers must also fit the requested one.
+        {
+            const ScopedLock sl (callbackLock);
+            allocateTempBuffers();
+        }
+
         if (sampleRates.size() == 0)
             return "Device has no available sample-rates";
 
@@ -751,6 +759,16 @@ public:
         const auto numInputChans  = getChannels (inStream);
         const auto numOutputChans = getChannels (outStream);
 
+        // bufferSize is what was requested, which the device may not have
+        // honoured; never read or write past what it actually handed us.
+        auto numFrames = jmin (bufferSize, tempBufferCapacity);
+
+        if (numInputChans > 0)
+            numFrames = jmin (numFrames, getNumFrames (inInputData));
+
+        if (numOutputChans > 0)
+            numFrames = jmin (numFrames, getNumFrames (outOutputData));
+
         if (callback != nullptr)
         {
             for (int i = numInputChans; --i >= 0;)
@@ -762,7 +780,7 @@ public:
 
                 if (stride != 0) // if this is zero, info is invalid
                 {
-                    for (int j = bufferSize; --j >= 0;)
+                    for (int j = numFrames; --j >= 0;)
                     {
                         *dest++ = *src;
                         src += stride;
@@ -780,7 +798,7 @@ public:
 
             callback->audioDeviceIOCallbackWithContext (getTempBuffers (inStream),  numInputChans,
                                                         getTempBuffers (outStream), numOutputChans,
-                                                        bufferSize,
+                                                        numFrames,
                                                         { timeStamp != nullptr ? &nanos : nullptr });
 
             for (int i = numOutputChans; --i >= 0;)
@@ -792,7 +810,7 @@ public:
 
                 if (stride != 0) // if this is zero, info is invalid
                 {
-                    for (int j = bufferSize; --j >= 0;)
+                    for (int j = numFrames; --j >= 0;)
                     {
                         *dest = *src++;
                         dest += stride;
@@ -809,7 +827,19 @@ public:
 
         for (auto* stream : getStreams())
             if (stream != nullptr)
-                stream->previousSampleTime += static_cast<Float64> (bufferSize);
+                stream->previousSampleTime += static_cast<Float64> (numFrames);
+    }
+
+    static int getNumFrames (const AudioBufferList* list)
+    {
+        auto frames = std::numeric_limits<int>::max();
+
+        if (list != nullptr)
+            for (UInt32 i = 0; i < list->mNumberBuffers; ++i)
+                if (const auto chans = list->mBuffers[i].mNumberChannels; chans > 0)
+                    frames = jmin (frames, (int) (list->mBuffers[i].mDataByteSize / (chans * sizeof (float))));
+
+        return frames;
     }
 
     // called by callbacks (possibly off the main thread)
@@ -1076,7 +1106,7 @@ private:
     bool audioDeviceStopPending = false;
     std::atomic<bool> playing { false };
     double sampleRate = 0;
-    int bufferSize = 0;
+    int bufferSize = 0, tempBufferCapacity = 0;
     HeapBlock<float> audioBuffer;
     Atomic<int> callbacksAllowed { 1 };
 
