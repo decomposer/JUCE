@@ -767,6 +767,12 @@ static WindowInfo getWindowInfo (const Desktop& desktop)
 
 bool Desktop::isDarkModeActive() const
 {
+    // Hosts such as GarageBand and AUM can force a style on the plug-in's view that
+    // the screen doesn't share, so ask the first peer's view before the screen.
+    if (auto* peer = ComponentPeer::getPeer (0))
+        if (auto* view = (UIView*) peer->getNativeHandle())
+            return view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+
     return getWindowInfo (*this).screen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
 }
 
