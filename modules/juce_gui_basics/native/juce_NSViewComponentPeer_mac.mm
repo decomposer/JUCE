@@ -2298,7 +2298,24 @@ private:
 
             const auto currentStyleMask = [window styleMask];
 
-            if (ModalComponentManager::getInstance()->getNumModalComponents() > 0)
+            // A popup menu is modal only while it is open, and a native menu leaves
+            // its window's buttons alone, so temporary windows don't take them away.
+            const auto hasBlockingModal = []
+            {
+                auto* manager = ModalComponentManager::getInstance();
+
+                for (int i = 0; i < manager->getNumModalComponents(); ++i)
+                {
+                    auto* modalPeer = manager->getModalComponent (i)->getPeer();
+
+                    if (modalPeer == nullptr || (modalPeer->getStyleFlags() & ComponentPeer::windowIsTemporary) == 0)
+                        return true;
+                }
+
+                return false;
+            }();
+
+            if (hasBlockingModal)
             {
                 if (! storedFlags)
                     storedFlags.emplace (currentStyleMask);
