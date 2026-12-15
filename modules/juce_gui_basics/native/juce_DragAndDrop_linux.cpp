@@ -168,7 +168,9 @@ public:
         const auto& displays = Desktop::getInstance().getDisplays();
         const auto logicalPos = displays.physicalToLogical (Point ((int) clientMsg.data.l[2] >> 16,
                                                                    (int) clientMsg.data.l[2] & 0xffff).toFloat());
-        const auto dropPos = detail::ScalingHelpers::screenPosToLocalPos (peer->getComponent(), logicalPos).roundToInt();
+        // physicalToLogical() has already divided by the Desktop's global scale factor, which
+        // ScalingHelpers::screenPosToLocalPos() would apply a second time.
+        const auto dropPos = peer->getComponent().getLocalPoint (nullptr, logicalPos).roundToInt();
 
         const auto& atoms = getAtoms();
 
@@ -190,7 +192,9 @@ public:
             dragInfo.position = dropPos;
 
             if (dragInfo.isEmpty())
-                updateDraggedFileList (clientMsg, (::Window) peer->getNativeHandle());
+                updateDraggedFileList (clientMsg.message_type == getAtoms().XdndPosition ? (::Time) clientMsg.data.l[3]
+                                                                                          : (::Time) CurrentTime,
+                                       (::Window) peer->getNativeHandle());
 
             if (! dragInfo.isEmpty())
                 peer->handleDragMove (dragInfo);
@@ -203,7 +207,7 @@ public:
         {
             // no data, transaction finished in handleDragAndDropSelection()
             finishAfterDropDataReceived = true;
-            updateDraggedFileList (clientMsg, (::Window) peer->getNativeHandle());
+            updateDraggedFileList ((::Time) clientMsg.data.l[2], (::Window) peer->getNativeHandle());
         }
         else
         {
@@ -219,7 +223,10 @@ public:
         dragAndDropCurrentMimeType = 0;
         auto dndCurrentVersion = (static_cast<unsigned long> (clientMsg.data.l[1]) & 0xff000000) >> 24;
 
-        if (dndCurrentVersion < 3 || dndCurrentVersion > XWindowSystemUtilities::Atoms::DndVersion)
+        // A source should speak the lower of its own version and the one in our XdndAware, but
+        // Mutter's bridge for drags from Wayland clients (e.g. Nautilus) always sends 5. Versions
+        // 4 and 5 only add fields to messages, so speak version 3 to a newer source.
+        if (dndCurrentVersion < 3)
         {
             dragAndDropSourceWindow = 0;
             return;
@@ -271,6 +278,13 @@ public:
             }
         }
 
+        // Ask for a file list whenever one is offered. Sources may list a text type first: Mutter's
+        // bridge for drags from Wayland clients offers text/plain;charset=utf-8 before text/uri-list,
+        // and taking the text would turn a file drop into a text drop.
+        const auto uriList = atoms.allowedMimeTypes[numElementsInArray (atoms.allowedMimeTypes) - 1];
+        jassert (XWindowSystemUtilities::Atoms::isMimeTypeFile (getDisplay(), uriList));
+        if (srcMimeTypeAtomList.contains (uriList))
+            dragAndDropCurrentMimeType = uriList;
         for (int i = 0; i < srcMimeTypeAtomList.size() && dragAndDropCurrentMimeType == 0; ++i)
             for (int j = 0; j < numElementsInArray (atoms.allowedMimeTypes); ++j)
                 if (srcMimeTypeAtomList[i] == atoms.allowedMimeTypes[j])
@@ -491,16 +505,20 @@ private:
         sendExternalDragAndDropMessage (msg);
     }
 
-    void sendDragAndDropFinish()
+    void sendDragAndDropFinish (bool accepted)
     {
         XClientMessageEvent msg;
         zerostruct (msg);
 
         msg.message_type = getAtoms().XdndFinished;
+
+        // Version 5 sources read these; older ones ignore them.
+        msg.data.l[1] = accepted ? 1 : 0;
+        msg.data.l[2] = accepted ? (long) getAtoms().XdndActionCopy : (long) None;
         sendDragAndDropMessage (msg);
     }
 
-    void updateDraggedFileList (const XClientMessageEvent& clientMsg, ::Window requestor)
+    void updateDraggedFileList (::Time time, ::Window requestor)
     {
         jassert (dragInfo.isEmpty());
 
@@ -511,7 +529,7 @@ private:
             XWindowSystemUtilities::ScopedXLock xLock;
             X11Symbols::getInstance()->xConvertSelection (display, getAtoms().XdndSelection, dragAndDropCurrentMimeType,
                                                           XWindowSystemUtilities::Atoms::getCreating (display, "JXSelectionWindowProperty"),
-                                                          requestor, (::Time) clientMsg.data.l[2]);
+                                                          requestor, time);
         }
     }
 
@@ -569,7 +587,7 @@ private:
     {
         ComponentPeer::DragInfo dragInfoCopy (dragInfo);
 
-        sendDragAndDropFinish();
+        sendDragAndDropFinish (! dragInfoCopy.isEmpty());
         resetDragAndDrop();
 
         if (! dragInfoCopy.isEmpty())
