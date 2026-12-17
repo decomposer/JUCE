@@ -2086,12 +2086,12 @@ private:
        #if JUCE_MAC
         // REAPER offers a key to the view before using it as a shortcut of its
         // own: unless the view takes it, the space bar starts the transport
-        // while the user is typing a name. Only a focused text editor takes
-        // keys here, and never a command shortcut.
+        // while the user is typing a name, and Escape closes the window. Only a
+        // focused text editor takes keys here, and never a command shortcut.
         static KeyPress keyPressForTextEditor (char16 key, int16 keyMsg, int16 modifiers)
         {
-            enum { vkBack = 1, vkReturn = 4, vkSpace = 7, vkEnd = 9, vkHome = 10, vkLeft = 11,
-                   vkUp = 12, vkRight = 13, vkDown = 14, vkEnter = 19, vkDelete = 22 };
+            enum { vkBack = 1, vkReturn = 4, vkEscape = 6, vkSpace = 7, vkEnd = 9, vkHome = 10,
+                   vkLeft = 11, vkUp = 12, vkRight = 13, vkDown = 14, vkEnter = 19, vkDelete = 22 };
             enum { modShift = 1, modAlt = 2, modCommand = 4, modControl = 8 };
 
             if ((modifiers & (modCommand | modControl)) != 0)
@@ -2105,6 +2105,7 @@ private:
             switch (keyMsg)
             {
                 case vkSpace:   return { KeyPress::spaceKey, mods, juce_wchar (' ') };
+                case vkEscape:  return { KeyPress::escapeKey, mods, 0 };
                 case vkBack:    return { KeyPress::backspaceKey, mods, 0 };
                 case vkDelete:  return { KeyPress::deleteKey, mods, 0 };
                 case vkReturn:
@@ -2134,8 +2135,27 @@ private:
             return dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent());
         }
 
+        // A native text field typing for the plug-in gets every key from REAPER
+        // but Escape, which would close the window under it and commit the edit.
+        static bool cancelNativeTextField (int16 keyMsg, int16 modifiers)
+        {
+            if (keyMsg != 6 || modifiers != 0 || ! detail::PluginUtilities::getHostType().isReaper())
+                return false;
+
+            auto* responder = [[NSApp keyWindow] firstResponder];
+
+            if (! [responder isKindOfClass: [NSText class]])
+                return false;
+
+            [responder doCommandBySelector: @selector (cancelOperation:)];
+            return true;
+        }
+
         tresult PLUGIN_API onKeyDown (char16 key, int16 keyMsg, int16 modifiers) override
         {
+            if (cancelNativeTextField (keyMsg, modifiers))
+                return kResultTrue;
+
             if (auto* editor = focusedTextEditor())
                 if (const auto press = keyPressForTextEditor (key, keyMsg, modifiers); press.isValid())
                     return editor->keyPressed (press) ? kResultTrue : kResultFalse;
