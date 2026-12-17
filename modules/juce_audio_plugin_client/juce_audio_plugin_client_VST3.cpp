@@ -2083,6 +2083,74 @@ private:
             return CPluginView::removed();
         }
 
+       #if JUCE_MAC
+        // REAPER offers a key to the view before using it as a shortcut of its
+        // own: unless the view takes it, the space bar starts the transport
+        // while the user is typing a name. Only a focused text editor takes
+        // keys here, and never a command shortcut.
+        static KeyPress keyPressForTextEditor (char16 key, int16 keyMsg, int16 modifiers)
+        {
+            enum { vkBack = 1, vkReturn = 4, vkSpace = 7, vkEnd = 9, vkHome = 10, vkLeft = 11,
+                   vkUp = 12, vkRight = 13, vkDown = 14, vkEnter = 19, vkDelete = 22 };
+            enum { modShift = 1, modAlt = 2, modCommand = 4, modControl = 8 };
+
+            if ((modifiers & (modCommand | modControl)) != 0)
+                return {};
+
+            ModifierKeys mods ((modifiers & modShift) != 0 ? ModifierKeys::shiftModifier : 0);
+
+            if ((modifiers & modAlt) != 0)
+                mods = mods.withFlags (ModifierKeys::altModifier);
+
+            switch (keyMsg)
+            {
+                case vkSpace:   return { KeyPress::spaceKey, mods, juce_wchar (' ') };
+                case vkBack:    return { KeyPress::backspaceKey, mods, 0 };
+                case vkDelete:  return { KeyPress::deleteKey, mods, 0 };
+                case vkReturn:
+                case vkEnter:   return { KeyPress::returnKey, mods, 0 };
+                case vkLeft:    return { KeyPress::leftKey, mods, 0 };
+                case vkRight:   return { KeyPress::rightKey, mods, 0 };
+                case vkUp:      return { KeyPress::upKey, mods, 0 };
+                case vkDown:    return { KeyPress::downKey, mods, 0 };
+                case vkHome:    return { KeyPress::homeKey, mods, 0 };
+                case vkEnd:     return { KeyPress::endKey, mods, 0 };
+                default:        break;
+            }
+
+            if (keyMsg == 0 && key == ' ')
+                return { KeyPress::spaceKey, mods, juce_wchar (' ') };
+
+            return {};
+        }
+
+        static TextEditor* focusedTextEditor()
+        {
+            // Only REAPER is known to ask first and send the native key event only
+            // if refused; a host that sent both would type the key twice.
+            if (! detail::PluginUtilities::getHostType().isReaper())
+                return nullptr;
+
+            return dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent());
+        }
+
+        tresult PLUGIN_API onKeyDown (char16 key, int16 keyMsg, int16 modifiers) override
+        {
+            if (auto* editor = focusedTextEditor())
+                if (const auto press = keyPressForTextEditor (key, keyMsg, modifiers); press.isValid())
+                    return editor->keyPressed (press) ? kResultTrue : kResultFalse;
+
+            return kResultFalse;
+        }
+
+        tresult PLUGIN_API onKeyUp (char16 key, int16 keyMsg, int16 modifiers) override
+        {
+            return focusedTextEditor() != nullptr
+                       && keyPressForTextEditor (key, keyMsg, modifiers).isValid() ? kResultTrue
+                                                                                   : kResultFalse;
+        }
+       #endif
+
         tresult PLUGIN_API onSize (ViewRect* newSize) override
         {
             if (newSize == nullptr)
