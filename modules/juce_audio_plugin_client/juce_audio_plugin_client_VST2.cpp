@@ -925,6 +925,9 @@ public:
             case Vst2::effGetNumMidiOutputChannels: return handleGetNumMidiOutputChannels();
             case Vst2::effGetMidiKeyName:           return handleGetMidiKeyName (args);
             case Vst2::effEditIdle:                 return handleEditIdle();
+           #if JUCE_MAC
+            case 59 /* effEditKeyDown */:           return handleEditKeyDown (args);
+           #endif
             default:                                return 0;
         }
     }
@@ -1868,6 +1871,27 @@ private:
 
         return 0;
     }
+
+   #if JUCE_MAC
+    // REAPER offers a key to the plug-in before using it itself. A native text
+    // field typing for the plug-in gets every key but Escape, which would close
+    // the window under it and commit the edit.
+    pointer_sized_int handleEditKeyDown (VstOpCodeArguments args)
+    {
+        constexpr pointer_sized_int vkEscape = 6;
+
+        if (args.value != vkEscape || ! detail::PluginUtilities::getHostType().isReaper())
+            return 0;
+
+        auto* responder = [[NSApp keyWindow] firstResponder];
+
+        if (! [responder isKindOfClass: [NSText class]])
+            return 0;
+
+        [responder doCommandBySelector: @selector (cancelOperation:)];
+        return 1;
+    }
+   #endif
 
     pointer_sized_int handleKeyboardFocusRequired (VstOpCodeArguments)
     {
