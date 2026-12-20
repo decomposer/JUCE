@@ -2325,6 +2325,14 @@ private:
 
         tresult PLUGIN_API setContentScaleFactor ([[maybe_unused]] const IPlugViewContentScaleSupport::ScaleFactor factor) override
         {
+           #if JUCE_LINUX || JUCE_BSD
+            // Bitwig starts its plug-in host on Linux as "not-dpi-aware" and sends 1.0,
+            // even when the desktop and its own interface are scaled. Ignoring it leaves
+            // the desktop's scale from XSETTINGS in charge, as in hosts that send none.
+            if (detail::PluginUtilities::getHostType().isBitwigStudio())
+                return kResultFalse;
+           #endif
+
            #if ! JUCE_MAC
             const auto scaleToApply = std::invoke ([&]
             {
