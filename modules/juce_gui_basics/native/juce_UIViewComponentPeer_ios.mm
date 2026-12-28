@@ -539,6 +539,7 @@ public:
 
     API_AVAILABLE (ios (13.0)) void onHover (UIHoverGestureRecognizer*, MouseInputSource::InputSourceType);
     void onScroll (UIPanGestureRecognizer*);
+    void onPinch (UIPinchGestureRecognizer*);
 
     Range<int> getMarkedTextRange() const
     {
@@ -970,6 +971,13 @@ MultiTouchMapper<UITouch*> UIViewComponentPeer::currentTouches;
         [panRecognizer setAllowedScrollTypesMask: UIScrollTypeMaskAll];
         [panRecognizer setMaximumNumberOfTouches: 0];
         [self addGestureRecognizer: panRecognizer];
+
+        // A pinch arrives as a magnify gesture, as it does from a trackpad on macOS.
+        // The touches themselves still reach the components under them.
+        auto pinchRecognizer = [[[UIPinchGestureRecognizer alloc] initWithTarget: self action: @selector (onPinch:)] autorelease];
+        [pinchRecognizer setCancelsTouchesInView: NO];
+        [pinchRecognizer setDelaysTouchesEnded: NO];
+        [self addGestureRecognizer: pinchRecognizer];
     }
 
     return self;
@@ -1091,6 +1099,12 @@ MultiTouchMapper<UITouch*> UIViewComponentPeer::currentTouches;
 {
     if (owner != nullptr)
         owner->onScroll (gesture);
+}
+
+- (void) onPinch: (UIPinchGestureRecognizer*) gesture
+{
+    if (owner != nullptr)
+        owner->onPinch (gesture);
 }
 
 static std::optional<int> getKeyCodeForSpecialCharacterString (StringRef characters)
@@ -2411,6 +2425,25 @@ void UIViewComponentPeer::onScroll (UIPanGestureRecognizer* gesture)
                       reconstructedMousePosition,
                       UIViewComponentPeer::getMouseTime ([[NSProcessInfo processInfo] systemUptime]),
                       details);
+}
+
+void UIViewComponentPeer::onPinch (UIPinchGestureRecognizer* gesture)
+{
+    if ([gesture state] != UIGestureRecognizerStateChanged)
+        return;
+
+    // The scale is put back to one each time, so that each event carries only what
+    // has changed since the last.
+    const auto scale = (float) [gesture scale];
+    [gesture setScale: 1.0];
+
+    if (scale <= 0.0f || approximatelyEqual (scale, 1.0f))
+        return;
+
+    handleMagnifyGesture (MouseInputSource::InputSourceType::touch,
+                          convertToPointFloat ([gesture locationInView: view]),
+                          UIViewComponentPeer::getMouseTime ([[NSProcessInfo processInfo] systemUptime]),
+                          scale);
 }
 
 //==============================================================================
