@@ -1281,7 +1281,8 @@ private:
 
         void addParameter (const AudioProcessorParameter&, NSUniquePtr<AUParameter> auParam)
         {
-            [nodeArray.get() addObject: [auParam.get() retain]];
+            // The array retains what it is given, and auParam releases its own reference
+            [nodeArray.get() addObject: auParam.get()];
         }
 
         void addGroup (const AudioProcessorParameterGroup& group, const NodeArrayResult& r)
@@ -1289,9 +1290,9 @@ private:
             @try
             {
                 // Create methods in AUParameterTree return unretained objects (!) -> see Apple header AUAudioUnitImplementation.h
-                [nodeArray.get() addObject: [[AUParameterTree createGroupWithIdentifier: juceStringToNS (group.getID())
-                                                                                   name: juceStringToNS (group.getName())
-                                                                               children: r.nodeArray.get()] retain]];
+                [nodeArray.get() addObject: [AUParameterTree createGroupWithIdentifier: juceStringToNS (group.getID())
+                                                                                  name: juceStringToNS (group.getName())
+                                                                              children: r.nodeArray.get()]];
             }
             @catch (NSException* exception)
             {
