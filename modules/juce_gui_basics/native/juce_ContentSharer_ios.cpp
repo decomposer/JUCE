@@ -56,12 +56,16 @@ public:
 
         controller.get().excludedActivityTypes = nil;
 
+        // The sheet belongs to the system, and may outlive this object.
+        const SafePointer<Component> self (this);
+
         controller.get().completionWithItemsHandler = ^([[maybe_unused]] UIActivityType type, BOOL completed,
                                                         [[maybe_unused]] NSArray* returnedItems, NSError* error)
         {
             const auto errorDescription = error != nil ? nsStringToJuce ([error localizedDescription])
                                                        : String();
-            exitModalState (0);
+            if (auto* sharer = self.getComponent())
+                sharer->exitModalState (0);
 
             NullCheckedInvocation::invoke (callback, completed && errorDescription.isEmpty(), errorDescription);
         };
