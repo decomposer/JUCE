@@ -37,9 +37,10 @@ namespace juce
 
 ScopedMessageBox ContentSharer::shareFilesScoped (const Array<URL>& files,
                                                   Callback callback,
-                                                  Component* parent)
+                                                  Component* parent,
+                                                  Component* anchor)
 {
-    auto impl = detail::ScopedContentSharerInterface::shareFiles (files, parent);
+    auto impl = detail::ScopedContentSharerInterface::shareFiles (files, parent, anchor);
     return detail::ConcreteScopedContentSharerImpl::show (std::move (impl), std::move (callback));
 }
 
@@ -69,7 +70,7 @@ ScopedMessageBox ContentSharer::shareDataScoped (const MemoryBlock& mb,
 }
 
 #if ! (JUCE_CONTENT_SHARING && (JUCE_IOS || JUCE_ANDROID))
-auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>&, Component*) -> std::unique_ptr<ScopedContentSharerInterface>
+auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>&, Component*, Component*) -> std::unique_ptr<ScopedContentSharerInterface>
 {
     return std::make_unique<detail::ScopedContentSharerInterface>();
 }

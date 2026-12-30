@@ -64,7 +64,7 @@ struct ScopedContentSharerInterface
     virtual void close() {}
 
     /*  Implemented differently for each platform. */
-    static std::unique_ptr<ScopedContentSharerInterface> shareFiles (const Array<URL>&, Component*);
+    static std::unique_ptr<ScopedContentSharerInterface> shareFiles (const Array<URL>&, Component* parent, Component* anchor = nullptr);
     static std::unique_ptr<ScopedContentSharerInterface> shareText (const String&, Component*);
 
     /*  Implemented below. */

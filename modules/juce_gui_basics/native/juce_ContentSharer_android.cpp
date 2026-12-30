@@ -897,7 +897,7 @@ private:
     std::future<void> task;
 };
 
-auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>& urls, Component*) -> std::unique_ptr<ScopedContentSharerInterface>
+auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>& urls, Component*, Component*) -> std::unique_ptr<ScopedContentSharerInterface>
 {
     class NativeScopedContentSharerInterface final : public detail::ScopedContentSharerInterface
     {

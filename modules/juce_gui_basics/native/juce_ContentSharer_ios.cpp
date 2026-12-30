@@ -39,8 +39,8 @@ class NativeScopedContentSharerInterface final : public detail::ScopedContentSha
                                                  public detail::NativeModalWrapperComponent
 {
 public:
-    NativeScopedContentSharerInterface (Component* parentIn, NSUniquePtr<NSArray> itemsIn)
-        : parent (parentIn), items (std::move (itemsIn)) {}
+    NativeScopedContentSharerInterface (Component* parentIn, NSUniquePtr<NSArray> itemsIn, Component* anchorIn = nullptr)
+        : parent (parentIn), anchor (anchorIn), items (std::move (itemsIn)) {}
 
     void runAsync (std::function<void (bool, const String&)> callback) override
     {
@@ -70,7 +70,7 @@ public:
             NullCheckedInvocation::invoke (callback, completed && errorDescription.isEmpty(), errorDescription);
         };
 
-        displayNativeWindowModally (parent);
+        displayNativeWindowModally (parent, anchor);
 
         enterModalState (true, nullptr, false);
     }
@@ -84,11 +84,12 @@ private:
     UIViewController* getViewController() const override { return controller.get(); }
 
     Component* parent = nullptr;
+    Component* anchor = nullptr;
     NSUniquePtr<UIActivityViewController> controller;
     NSUniquePtr<NSArray> items;
 };
 
-auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>& files, Component* parent) -> std::unique_ptr<ScopedContentSharerInterface>
+auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>& files, Component* parent, Component* anchor) -> std::unique_ptr<ScopedContentSharerInterface>
 {
     NSUniquePtr<NSMutableArray> urls ([[NSMutableArray arrayWithCapacity: (NSUInteger) files.size()] retain]);
 
@@ -126,7 +127,7 @@ auto detail::ScopedContentSharerInterface::shareFiles (const Array<URL>& files, 
             [urls.get() addObject: [NSURL fileURLWithPath: nativeFilePath]];
     }
 
-    return std::make_unique<NativeScopedContentSharerInterface> (parent, std::move (urls));
+    return std::make_unique<NativeScopedContentSharerInterface> (parent, std::move (urls), anchor);
 }
 
 auto detail::ScopedContentSharerInterface::shareText (const String& text, Component* parent) -> std::unique_ptr<ScopedContentSharerInterface>

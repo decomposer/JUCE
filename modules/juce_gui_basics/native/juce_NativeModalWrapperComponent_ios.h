@@ -58,8 +58,8 @@ public:
             if (auto* popoverController = getViewController().popoverPresentationController)
             {
                 popoverController.sourceView = peer->view;
-                popoverController.sourceRect = CGRectMake (0.0f, (float) getHeight() - 10.0f, (float) getWidth(), 10.0f);
-                popoverController.canOverlapSourceViewRect = YES;
+                popoverController.sourceRect = getAnchorRect().value_or (CGRectMake (0.0f, (float) getHeight() - 10.0f, (float) getWidth(), 10.0f));
+                popoverController.canOverlapSourceViewRect = anchor == nullptr;
                 popoverController.delegate = popoverDelegate.get();
             }
         }
@@ -70,8 +70,13 @@ public:
         peer->toFront (false);
     }
 
-    void displayNativeWindowModally (Component* parent)
+    /*  On an iPad, the control is a popover, which points at the anchor. It has to be known
+        before the popover is presented: one that is moved later can keep part of its old layout.
+    */
+    void displayNativeWindowModally (Component* parent, Component* anchorIn = nullptr)
     {
+        anchor = anchorIn;
+
         setOpaque (false);
 
         if (parent != nullptr)
@@ -111,13 +116,32 @@ private:
         return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
     }
 
+    std::optional<CGRect> getAnchorRect() const
+    {
+        if (anchor == nullptr || peer == nullptr || anchor->getPeer() != peer)
+            return {};
+
+        return makeCGRect (peer->getComponent().getLocalArea (anchor, anchor->getLocalBounds()));
+    }
+
     struct PopoverDelegateClass : public ObjCClass<NSObject<UIPopoverPresentationControllerDelegate>>
     {
         PopoverDelegateClass()
             : ObjCClass ("PopoverDelegateClass_")
         {
-            addMethod (@selector (popoverPresentationController:willRepositionPopoverToRect:inView:), [] (id, SEL, UIPopoverPresentationController*, CGRect* rect, UIView** view)
+            addIvar<NativeModalWrapperComponent*> ("owner");
+
+            addMethod (@selector (popoverPresentationController:willRepositionPopoverToRect:inView:), [] (id self, SEL, UIPopoverPresentationController*, CGRect* rect, UIView** view)
             {
+                if (auto* owner = getIvar<NativeModalWrapperComponent*> (self, "owner"))
+                {
+                    if (const auto anchorRect = owner->getAnchorRect())
+                    {
+                        *rect = *anchorRect;
+                        return;
+                    }
+                }
+
                 const auto viewBounds = (*view).bounds;
 
                 rect->origin.x = 0.f;
@@ -131,10 +155,13 @@ private:
     };
 
     UIViewComponentPeer* peer = nullptr;
-    NSUniquePtr<NSObject<UIPopoverPresentationControllerDelegate>> popoverDelegate { []
+    SafePointer<Component> anchor;
+    NSUniquePtr<NSObject<UIPopoverPresentationControllerDelegate>> popoverDelegate { [this]
     {
         static PopoverDelegateClass cls;
-        return cls.createInstance();
+        auto* delegate = cls.createInstance();
+        object_setInstanceVariable (delegate, "owner", this);
+        return delegate;
     }() };
 };
 

@@ -74,10 +74,14 @@ public:
                             when the sharing session ends
         @param parent       the component that should be used to host the
                             sharing view
+        @param anchor       on an iPad, a component inside the parent for the
+                            sharing view to point at. Without one it points at
+                            the bottom of the parent. Ignored elsewhere.
     */
     [[nodiscard]] static ScopedMessageBox shareFilesScoped (const Array<URL>& files,
                                                             Callback callback,
-                                                            Component* parent = nullptr);
+                                                            Component* parent = nullptr,
+                                                            Component* anchor = nullptr);
 
     /** Shares the given text.
 
