@@ -598,6 +598,42 @@ public:
         return getMouseTime ([e timestamp]);
     }
 
+    // A host may keep views that it isn't showing, and those don't follow its style.
+    static bool isOnShow (UIView* view)
+    {
+        auto* viewWindow = view.window;
+
+        return viewWindow != nil
+            && ! viewWindow.hidden
+            && viewWindow.windowScene.activationState != UISceneActivationStateBackground;
+    }
+
+    // Of the views on show, the one whose style last changed. In the background none
+    // is on show, and the system still changes their style to take its snapshots.
+    static UIView* findViewForStyle()
+    {
+        UIView* firstOnShow = nil;
+        UIView* lastChanged = nil;
+
+        for (int i = 0; i < getNumPeers(); ++i)
+        {
+            if (auto* view = (UIView*) getPeer (i)->getNativeHandle())
+            {
+                if (view == lastViewToChangeStyle)
+                    lastChanged = view;
+
+                if (firstOnShow == nil && isOnShow (view))
+                    firstOnShow = view;
+            }
+        }
+
+        return lastChanged != nil && (firstOnShow == nil || isOnShow (lastChanged)) ? lastChanged
+                                                                                    : firstOnShow;
+    }
+
+    // Only ever compared with the peers' own views, so it may be left dangling.
+    static inline const void* lastViewToChangeStyle = nullptr;
+
     static NSString* getDarkModeNotificationName()
     {
         return @"ViewDarkModeChanged";
@@ -1321,13 +1357,27 @@ static bool doKeysUp (UIViewComponentPeer* owner, NSSet<UIPress*>* presses, UIPr
     return owner != nullptr && owner->canBecomeKeyWindow();
 }
 
-static void postTraitChangeNotification (UITraitCollection* previousTraitCollection)
+static void postDarkModeNotification()
 {
-    const auto wasDarkModeActive = ([previousTraitCollection userInterfaceStyle] == UIUserInterfaceStyleDark);
+    [[NSNotificationCenter defaultCenter] postNotificationName: UIViewComponentPeer::getDarkModeNotificationName()
+                                                        object: nil];
+}
 
-    if (wasDarkModeActive != Desktop::getInstance().isDarkModeActive())
-        [[NSNotificationCenter defaultCenter] postNotificationName: UIViewComponentPeer::getDarkModeNotificationName()
-                                                            object: nil];
+static void postTraitChangeNotification (UIView* view, UITraitCollection* previousTraitCollection)
+{
+    if (previousTraitCollection.userInterfaceStyle == view.traitCollection.userInterfaceStyle)
+        return;
+
+    UIViewComponentPeer::lastViewToChangeStyle = view;
+    postDarkModeNotification();
+}
+
+- (void) didMoveToWindow
+{
+    [super didMoveToWindow];
+
+    if (self.window != nil)
+        postDarkModeNotification();
 }
 
 #if ! JUCE_IOS_API_VERSION_MIN_REQUIRED_AT_LEAST (17, 0)
@@ -1338,7 +1388,7 @@ static void postTraitChangeNotification (UITraitCollection* previousTraitCollect
     if (@available (iOS 17, *))
         {} // do nothing
     else
-        postTraitChangeNotification (previousTraitCollection);
+        postTraitChangeNotification (self, previousTraitCollection);
 }
 #endif
 
@@ -1990,9 +2040,9 @@ struct ChangeRegistrationTrait
     static void newFn (UIView* view)
     {
         [view registerForTraitChanges: @[UITraitUserInterfaceStyle.self]
-                          withHandler: ^(JuceUIView*, UITraitCollection* previousTraitCollection)
+                          withHandler: ^(JuceUIView* changed, UITraitCollection* previousTraitCollection)
         {
-            postTraitChangeNotification (previousTraitCollection);
+            postTraitChangeNotification (changed, previousTraitCollection);
         }];
     }
    #endif

@@ -641,6 +641,10 @@ public:
         static DelegateClass delegateClass;
         delegate.reset ([delegateClass.createInstance() init]);
         observer.emplace (delegate.get(), darkModeSelector, UIViewComponentPeer::getDarkModeNotificationName(), nil);
+
+        // Which view the style is taken from depends on which are on show.
+        foregroundObserver.emplace (delegate.get(), darkModeSelector, UISceneWillEnterForegroundNotification, nil);
+        backgroundObserver.emplace (delegate.get(), darkModeSelector, UISceneDidEnterBackgroundNotification, nil);
     }
 
 private:
@@ -655,7 +659,7 @@ private:
     };
 
     NSUniquePtr<NSObject> delegate;
-    Optional<ScopedNotificationCenterObserver> observer;
+    Optional<ScopedNotificationCenterObserver> observer, foregroundObserver, backgroundObserver;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NativeDarkModeChangeDetectorImpl)
 };
@@ -768,10 +772,9 @@ static WindowInfo getWindowInfo (const Desktop& desktop)
 bool Desktop::isDarkModeActive() const
 {
     // Hosts such as GarageBand and AUM can force a style on the plug-in's view that
-    // the screen doesn't share, so ask the first peer's view before the screen.
-    if (auto* peer = ComponentPeer::getPeer (0))
-        if (auto* view = (UIView*) peer->getNativeHandle())
-            return view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    // the screen doesn't share, so ask a view before the screen.
+    if (auto* view = UIViewComponentPeer::findViewForStyle())
+        return view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
 
     return getWindowInfo (*this).screen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
 }
