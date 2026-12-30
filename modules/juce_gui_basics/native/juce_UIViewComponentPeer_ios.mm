@@ -610,9 +610,11 @@ public:
 
     // Of the views on show, the one whose style last changed. In the background none
     // is on show, and the system still changes their style to take its snapshots.
+    // One in a window still has the host's style then, which the screen may not share.
     static UIView* findViewForStyle()
     {
         UIView* firstOnShow = nil;
+        UIView* firstInWindow = nil;
         UIView* lastChanged = nil;
 
         for (int i = 0; i < getNumPeers(); ++i)
@@ -624,11 +626,16 @@ public:
 
                 if (firstOnShow == nil && isOnShow (view))
                     firstOnShow = view;
+
+                if (firstInWindow == nil && view.window != nil)
+                    firstInWindow = view;
             }
         }
 
-        return lastChanged != nil && (firstOnShow == nil || isOnShow (lastChanged)) ? lastChanged
-                                                                                    : firstOnShow;
+        if (lastChanged != nil && (firstOnShow == nil || isOnShow (lastChanged)))
+            return lastChanged;
+
+        return firstOnShow != nil ? firstOnShow : firstInWindow;
     }
 
     // Only ever compared with the peers' own views, so it may be left dangling.
