@@ -760,6 +760,15 @@ static bool isKioskModeView (JuceUIViewController* c)
     return false;
 }
 
+// In an iPad window that doesn't fill the screen, hiding the home indicator also
+// fades out the window's own controls, for good.
+static bool canHideHomeIndicator (UIViewController* c)
+{
+    auto* window = c.viewIfLoaded.window;
+
+    return window == nil || CGSizeEqualToSize (window.bounds.size, window.screen.bounds.size);
+}
+
 static UIStatusBarStyle getStatusBarStyle (ComponentPeer::Style style)
 {
     if (@available (iOS 13.0, *))
@@ -817,7 +826,7 @@ MultiTouchMapper<UITouch*> UIViewComponentPeer::currentTouches;
 
  - (BOOL) prefersHomeIndicatorAutoHidden
  {
-     return isKioskModeView (self);
+     return isKioskModeView (self) && canHideHomeIndicator (self);
  }
 
 - (UIStatusBarStyle) preferredStatusBarStyle
@@ -854,6 +863,7 @@ MultiTouchMapper<UITouch*> UIViewComponentPeer::currentTouches;
 - (void) viewDidLayoutSubviews
 {
     sendScreenBoundsUpdate (self);
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 
 @end
@@ -871,6 +881,12 @@ MultiTouchMapper<UITouch*> UIViewComponentPeer::currentTouches;
 @end
 
 @implementation JuceDisplayInfoViewController
+
+- (void) viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+}
 
 // This window must follow the scene rather than rotate on its own, so it supports the
 // orientation the scene is already in as well as the orientations allowed by the app.
@@ -898,7 +914,7 @@ MultiTouchMapper<UITouch*> UIViewComponentPeer::currentTouches;
 
 - (BOOL) prefersHomeIndicatorAutoHidden
 {
-    return Desktop::getInstance().getKioskModeComponent() != nullptr;
+    return Desktop::getInstance().getKioskModeComponent() != nullptr && canHideHomeIndicator (self);
 }
 
 - (UIStatusBarStyle) preferredStatusBarStyle
